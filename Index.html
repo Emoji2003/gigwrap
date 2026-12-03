@@ -1,0 +1,393 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<title>GigWrap 2026</title>
+<script src="https://cdn.tailwindcss.com/3.4.17"></script>
+<script src="https://cdn.jsdelivr.net/npm/preact@10.19.3/dist/preact.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/preact@10.19.3/hooks/dist/hooks.umd.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/htm@3.1.1/dist/htm.umd.js"></script>
+<style>
+  :root{color-scheme:dark;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+  html,body{background:#09090B;color:#fafafa;margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;-webkit-tap-highlight-color:transparent}
+  input,select{background:#18181b;border:1px solid #27272a;color:#fafafa;border-radius:12px;padding:10px 12px;font-size:16px;width:100%;outline:none}
+  input:focus,select:focus{border-color:var(--ac)}
+  .pop{animation:pop .35s ease-out}
+  @keyframes pop{from{opacity:0;transform:scale(.96)}to{opacity:1;transform:none}}
+  @media (prefers-reduced-motion:reduce){.pop{animation:none}}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<script>
+const {h, render} = preact, {useState, useEffect, useRef} = preactHooks, html = htm.bind(h);
+
+/* ---------- Config ---------- */
+// Price per GB is a starting guess. Users can edit it, so check current tariffs before launch.
+const NETS = {
+  'MTN':          {c:'#FFCC00', t:'#000', p:450, tag:'MTN'},
+  'Airtel':       {c:'#E60000', t:'#fff', p:450, tag:'AIRTEL'},
+  'Glo':          {c:'#00A859', t:'#fff', p:400, tag:'GLO'},
+  'T2 (9mobile)': {c:'#8DC63F', t:'#000', p:450, tag:'T2'}
+};
+const MONTHS = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+const APPS = ['TikTok','Instagram','YouTube','WhatsApp','Facebook','Chrome','Safari','Snapchat','X (Twitter)','Netflix','Spotify','Hotspot','Other'];
+const ALIAS = [
+  [/t[il1]+k?t[o0]k/i,'TikTok'],[/[il1]nstagr[a@]m|instagrarn/i,'Instagram'],[/youtube|y0utube/i,'YouTube'],
+  [/whatsapp|whatsap/i,'WhatsApp'],[/facebook|faceb00k/i,'Facebook'],[/chrome/i,'Chrome'],[/safari/i,'Safari'],
+  [/snapchat/i,'Snapchat'],[/twitter|^x$/i,'X (Twitter)'],[/netflix/i,'Netflix'],[/spotify/i,'Spotify'],[/hotspot|tether/i,'Hotspot']
+];
+const pick = (a, s) => a[s % a.length];
+
+/* ---------- Helpers ---------- */
+// Accepts "2.3", "850mb", "1,200 MB" and returns GB.
+function parseGB(s){
+  s = String(s || '').toLowerCase().replace(/,/g, '');
+  const m = s.match(/([\d.]+)\s*(gb|mb|g|m)?/);
+  if(!m) return 0;
+  const v = parseFloat(m[1]) || 0;
+  return /^m/.test(m[2] || '') ? v / 1024 : v;
+}
+const fmtGB = g => g >= 100 ? Math.round(g).toLocaleString() : (Math.round(g * 10) / 10).toLocaleString();
+const fmtN = n => '₦' + Math.round(n).toLocaleString();
+const loadScript = src => new Promise((ok, no) => { const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = no; document.head.appendChild(s); });
+
+function benchmark(naira, s){
+  const rice = naira / 95000, shawarma = naira / 4000, bolt = naira / 3500, flights = naira / 150000;
+  const opts = [];
+  if(shawarma >= 1) opts.push(`${Math.round(shawarma).toLocaleString()} shawarma wraps`);
+  if(bolt >= 1) opts.push(`${Math.round(bolt).toLocaleString()} Bolt rides`);
+  if(rice >= 1) opts.push(`${rice.toFixed(1)} bags of rice (50kg)`);
+  if(flights >= 1) opts.push(`${flights.toFixed(1)} Lagos–Abuja flights`);
+  return opts.length ? pick(opts, s) : 'a few suya sticks';
+}
+function tierOf(g){
+  if(g < 50) return 'Megabyte Monk';
+  if(g < 150) return 'Gig Hustler';
+  if(g < 400) return 'Data Chief';
+  if(g < 800) return 'Gigabyte Billionaire';
+  return 'Data Oga at the Top';
+}
+function archetype(app){
+  const a = (app || '').toLowerCase();
+  if(/tiktok|instagram|youtube|netflix/.test(a)) return 'The Doomscroll Olympian';
+  if(/whatsapp/.test(a)) return 'The Status Watcher & VN Overlord';
+  if(/chrome|safari/.test(a)) return 'The 2:00 AM “Researcher”';
+  if(/hotspot/.test(a)) return 'The Community Router';
+  return 'The Silent Megabyte Merchant';
+}
+
+/* ---------- Roast engine (pidgin, picked per session so each wrap feels fresh) ---------- */
+const R = {
+  damage: [
+    (g,n)=>`${fmtGB(g)}GB gone. Your data plan no dey rest at all.`,
+    (g,n)=>`${fmtGB(g)}GB in one year? Even NEPA no dey take light like this.`,
+    (g,n)=>`You burned ${fmtGB(g)}GB. Telecom companies should send you a thank-you card.`,
+    (g,n)=>`${fmtGB(g)}GB. Na so we dey do am, abi?`,
+    (g,n)=>`${fmtGB(g)}GB don enter your system. Network owners are buying land with your money.`,
+    (g,n)=>`${fmtGB(g)}GB. Your night plan has seen things.`
+  ],
+  vampire: [
+    (a,p)=>`${a} ate ${p}% of your data and still looks hungry.`,
+    (a,p)=>`${p}% of your year went to ${a}. E fit you? Abeg, breathe.`,
+    (a,p)=>`${a} is not an app, it is a lifestyle. ${p}% of your data, gone.`,
+    (a,p)=>`If ${a} paid rent for ${p}% of your data, you'd be rich.`,
+    (a,p)=>`${a} no dey tire you? ${p}% of everything. Wahala.`,
+    (a,p)=>`Your data bundle and ${a} are in a ${p}% relationship.`
+  ],
+  persona: {
+    'The Doomscroll Olympian': 'Gold medal in scrolling at 3am. Your thumb deserves a pension.',
+    'The Status Watcher & VN Overlord': 'You open every status and send 4-minute voice notes. Respect.',
+    'The 2:00 AM “Researcher”': 'Nobody knows what you are researching. We just know the browser never closes.',
+    'The Community Router': 'Half your compound is on your hotspot. You are the landlord of WiFi.',
+    'The Silent Megabyte Merchant': 'Quiet, steady, dangerous. The data just disappears and you smile.'
+  }
+};
+
+/* ---------- OCR (optional, lazy-loaded only when the user taps Auto-fill) ---------- */
+function parseOCR(text){
+  const found = [], all = [];
+  text.split(/\n/).forEach(line => {
+    const m = line.match(/(\d+(?:[.,]\d+)?)\s*(GB|MB)/i);
+    if(!m) return;
+    const v = parseFloat(m[1].replace(',', '.')) / (/mb/i.test(m[2]) ? 1024 : 1);
+    all.push(v);
+    const name = line.replace(m[0], '').trim();
+    for(const [re, n] of ALIAS){
+      if(re.test(name) && !found.some(f => f.n === n)){ found.push({n, v}); break; }
+    }
+  });
+  found.sort((a, b) => b.v - a.v);
+  return {apps: found.slice(0, 3), total: all.length ? Math.max(...all) : 0};
+}
+async function runOCR(file, onProg){
+  if(!window.Tesseract) await loadScript('https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js');
+  const w = await Tesseract.createWorker('eng', 1, {logger: m => { if(m.status === 'recognizing text') onProg(m.progress); }});
+  const {data} = await w.recognize(file);
+  await w.terminate();
+  return parseOCR(data.text);
+}
+
+/* ---------- Share card: drawn straight to canvas (no html-to-image, so no blank iOS renders) ---------- */
+function drawCard(cv, d){
+  const W = 1080, H = 1920, x = cv.getContext('2d');
+  cv.width = W; cv.height = H;
+  x.fillStyle = '#09090B'; x.fillRect(0, 0, W, H);
+  let g = x.createRadialGradient(W * .85, 180, 20, W * .85, 180, 900);
+  g.addColorStop(0, d.color + '88'); g.addColorStop(1, 'transparent');
+  x.fillStyle = g; x.fillRect(0, 0, W, H);
+  g = x.createRadialGradient(80, H - 100, 20, 80, H - 100, 800);
+  g.addColorStop(0, d.color + '44'); g.addColorStop(1, 'transparent');
+  x.fillStyle = g; x.fillRect(0, 0, W, H);
+  const F = 'system-ui,-apple-system,"Segoe UI",Roboto,sans-serif';
+  const rr = (X, Y, w, h2, r) => { x.beginPath(); x.roundRect ? x.roundRect(X, Y, w, h2, r) : x.rect(X, Y, w, h2); };
+  x.textAlign = 'left'; x.textBaseline = 'alphabetic';
+  // badge
+  x.font = `800 40px ${F}`;
+  const label = `${d.tag} • 2026 GIGWRAP`, bw = x.measureText(label).width + 70;
+  x.fillStyle = d.color; rr(70, 110, bw, 84, 42); x.fill();
+  x.fillStyle = d.text; x.fillText(label, 105, 165);
+  // total
+  x.fillStyle = '#a1a1aa'; x.font = `600 44px ${F}`; x.fillText('I burned', 70, 340);
+  x.fillStyle = d.color; x.font = `900 ${d.total >= 1000 ? 230 : 280}px ${F}`;
+  x.fillText(fmtGB(d.total), 62, 580);
+  const tw = x.measureText(fmtGB(d.total)).width;
+  x.fillStyle = '#fafafa'; x.font = `800 90px ${F}`; x.fillText('GB', 80 + tw, 580);
+  x.fillStyle = '#fafafa'; x.font = `700 56px ${F}`; x.fillText(`${fmtN(d.naira)} in data`, 70, 680);
+  x.fillStyle = '#a1a1aa'; x.font = `500 38px ${F}`; x.fillText(`That is about ${d.bench}`, 70, 740);
+  // leaderboard
+  x.fillStyle = '#fafafa'; x.font = `800 44px ${F}`; x.fillText('Top data vampires', 70, 880);
+  const max = Math.max(...d.apps.map(a => a.gb), 0.001);
+  d.apps.forEach((a, i) => {
+    const y = 940 + i * 190;
+    x.fillStyle = '#fafafa'; x.font = `700 48px ${F}`; x.fillText(`${i + 1}. ${a.n}`, 70, y + 50);
+    x.textAlign = 'right'; x.fillStyle = d.color; x.fillText(`${fmtGB(a.gb)} GB`, W - 70, y + 50); x.textAlign = 'left';
+    x.fillStyle = '#27272a'; rr(70, y + 80, W - 140, 34, 17); x.fill();
+    x.fillStyle = d.color; rr(70, y + 80, Math.max(40, (W - 140) * a.gb / max), 34, 17); x.fill();
+  });
+  // archetype
+  x.strokeStyle = d.color; x.lineWidth = 5; rr(70, 1520, W - 140, 190, 40); x.stroke();
+  x.fillStyle = '#a1a1aa'; x.font = `600 36px ${F}`; x.fillText('My data personality', 110, 1585);
+  x.fillStyle = '#fafafa'; x.font = `800 54px ${F}`;
+  let t = d.arch; while(x.measureText(t).width > W - 220 && t.length > 4) t = t.slice(0, -2);
+  x.fillText(t === d.arch ? t : t + '…', 110, 1655);
+  x.fillStyle = d.color; x.font = `700 36px ${F}`; x.fillText(d.tier, 110, 1700 - 4 + 0);
+  // footer
+  x.fillStyle = '#71717a'; x.font = `600 34px ${F}`; x.fillText(d.real, 70, 1795);
+  x.textAlign = 'right'; x.fillText('gigwrap.vercel.app', W - 70, 1795); x.textAlign = 'left';
+}
+
+/* ---------- App ---------- */
+const DEMO = {net:'MTN', mode:'year', year:'412', months:Array(12).fill(''), apps:[{n:'TikTok', v:'138'}, {n:'WhatsApp', v:'96'}, {n:'Instagram', v:'74'}]};
+
+function App(){
+  const chal = (location.hash.match(/^#c(\d+)$/) || [])[1];
+  const [screen, setScreen] = useState('home');
+  const [net, setNet] = useState('MTN');
+  const [price, setPrice] = useState(NETS.MTN.p);
+  const [mode, setMode] = useState('year');
+  const [year, setYear] = useState('');
+  const [months, setMonths] = useState(Array(12).fill(''));
+  const [apps, setApps] = useState([{n:'TikTok', v:''}, {n:'WhatsApp', v:''}, {n:'Instagram', v:''}]);
+  const [slide, setSlide] = useState(0);
+  const [prog, setProg] = useState(0);
+  const [msgI, setMsgI] = useState(0);
+  const [ocrMonth, setOcrMonth] = useState(10);
+  const [err, setErr] = useState('');
+  const [seed] = useState(() => Math.floor(Math.random() * 1000));
+  const cv = useRef(null), fileRef = useRef(null);
+  const N = NETS[net], ac = N.c;
+  const MSGS = ['Calculating midnight sub damage...', 'Counting how many times you toggled Airplane Mode...', 'Converting gigabytes into plates of shawarma...', 'Asking your network why data finish so fast...', 'Reading your 2am browsing history (just kidding)...'];
+
+  useEffect(() => { if(screen !== 'proc') return; const t = setInterval(() => setMsgI(i => i + 1), 1500); return () => clearInterval(t); }, [screen]);
+  useEffect(() => { document.documentElement.style.setProperty('--ac', ac); }, [ac]);
+
+  const pickNet = k => { setNet(k); setPrice(NETS[k].p); };
+  const setApp = (i, f, v) => setApps(a => a.map((r, j) => j === i ? {...r, [f]: v} : r));
+  const monthVals = months.map(parseGB);
+  const realMonths = monthVals.filter(v => v > 0).length;
+  const total = mode === 'year' ? parseGB(year) : monthVals.reduce((a, b) => a + b, 0);
+  const top = apps.map(a => ({n: a.n, gb: parseGB(a.v)})).filter(a => a.gb > 0).sort((a, b) => b.gb - a.gb).slice(0, 3);
+  const naira = total * (Number(price) || 0);
+  const arch = archetype(top[0] && top[0].n);
+  const bestM = monthVals.reduce((b, v, i) => v > monthVals[b] ? i : b, 0);
+  const data = {
+    color: ac, text: N.t, tag: N.tag, total, naira, apps: top, arch, tier: tierOf(total),
+    bench: benchmark(naira, seed),
+    real: mode === 'year' ? 'Real full-year usage' : `${realMonths} of 12 months real`
+  };
+
+  function loadDemo(){
+    setNet(DEMO.net); setPrice(NETS.MTN.p); setMode('year'); setYear(DEMO.year); setApps(DEMO.apps); setMonths(DEMO.months);
+    setSlide(0); setScreen('story');
+  }
+  function launch(){
+    if(total <= 0) return setErr('Enter your total data first.');
+    if(!top.length) return setErr('Add at least your #1 app with its usage.');
+    setErr(''); setSlide(0); setScreen('story');
+  }
+  async function auto(e){
+    const f = e.target.files[0]; if(!f) return;
+    setProg(0); setScreen('proc');
+    try{
+      const r = await runOCR(f, setProg);
+      if(r.apps.length) setApps([0, 1, 2].map(i => r.apps[i] ? {n: r.apps[i].n, v: String(Math.round(r.apps[i].v * 100) / 100)} : {n: apps[i].n, v: ''}));
+      if(r.total){
+        if(mode === 'year') setYear(String(Math.round(r.total * 100) / 100));
+        else setMonths(m => m.map((v, i) => i === ocrMonth ? String(Math.round(r.total * 100) / 100) : v));
+      }
+      setErr(r.apps.length || r.total ? 'Auto-fill done. Check the numbers below, fix anything wrong, then continue.' : 'Could not read that screenshot. Please type your numbers.');
+    }catch(x){ setErr('Auto-fill needs internet and could not load. Type your numbers instead.'); }
+    setScreen('input'); e.target.value = '';
+  }
+
+  /* slides */
+  const slides = [];
+  slides.push({k:'damage', body: html`
+    <p class="text-zinc-400 text-lg">Your 2026 data damage</p>
+    <p class="font-black leading-none my-3" style="font-size:22vw;color:${ac}">${fmtGB(total)}<span class="text-white text-5xl ml-1">GB</span></p>
+    <p class="text-3xl font-extrabold">${fmtN(naira)}</p>
+    <p class="text-zinc-400 mt-2">at ${fmtN(price)} per GB. About ${data.bench}.</p>
+    <p class="mt-6 text-xl">${pick(R.damage, seed)(total, naira)}</p>`});
+  if(mode === 'months' && realMonths > 1) slides.push({k:'month', body: html`
+    <p class="text-zinc-400 text-lg">Your busiest month</p>
+    <p class="font-black leading-none my-3" style="font-size:26vw;color:${ac}">${MONTHS[bestM]}</p>
+    <p class="text-3xl font-extrabold">${fmtGB(monthVals[bestM])} GB</p>
+    <p class="mt-6 text-xl text-zinc-300">${MONTHS[bestM]} came to collect. Your wallet felt every megabyte.</p>`});
+  if(top[0]) slides.push({k:'vamp', body: html`
+    <p class="text-zinc-400 text-lg">Your #1 data vampire</p>
+    <p class="font-black leading-tight my-3 text-6xl" style="color:${ac}">${top[0].n}</p>
+    <p class="text-3xl font-extrabold">${fmtGB(top[0].gb)} GB · ${Math.round(top[0].gb / total * 100)}% of everything</p>
+    <p class="mt-6 text-xl">${pick(R.vampire, seed)(top[0].n, Math.round(top[0].gb / total * 100))}</p>`});
+  slides.push({k:'persona', body: html`
+    <p class="text-zinc-400 text-lg">Your 2026 data personality</p>
+    <p class="font-black leading-tight my-4 text-5xl" style="color:${ac}">${arch}</p>
+    <p class="text-xl text-zinc-200">${R.persona[arch]}</p>
+    <p class="mt-6 inline-block rounded-full px-4 py-2 font-bold" style="background:${ac};color:${N.t}">${data.tier}</p>`});
+  slides.push({k:'share'});
+  const last = slides.length - 1;
+
+  useEffect(() => { if(screen === 'story' && slides[slide] && slides[slide].k === 'share' && cv.current) drawCard(cv.current, data); });
+
+  function tap(e){
+    const r = e.currentTarget.getBoundingClientRect();
+    if(e.clientX - r.left < r.width * .35) setSlide(s => Math.max(0, s - 1));
+    else setSlide(s => Math.min(last, s + 1));
+  }
+  async function shareImg(){
+    cv.current.toBlob(async b => {
+      const f = new File([b], 'gigwrap-2026.png', {type:'image/png'});
+      if(navigator.canShare && navigator.canShare({files:[f]})){
+        try{ await navigator.share({files:[f], title:'My GigWrap 2026', text:`I burned ${fmtGB(total)}GB in 2026. Beat that on GigWrap!`}); return; }catch(e){ if(e && e.name === 'AbortError') return; }
+      }
+      const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = 'gigwrap-2026.png'; a.click();
+    }, 'image/png');
+  }
+  function download(){
+    cv.current.toBlob(b => { const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = 'gigwrap-2026.png'; a.click(); }, 'image/png');
+  }
+  function wa(){
+    const link = location.origin + location.pathname + '#c' + Math.round(total);
+    const t = `I burned ${fmtGB(total)}GB (${fmtN(naira)}) on data in 2026 and I'm "${arch}". 😭 Beat my ${Math.round(total)}GB on GigWrap: ${link}`;
+    window.open('https://wa.me/?text=' + encodeURIComponent(t), '_blank');
+  }
+
+  /* ---- screens ---- */
+  if(screen === 'proc') return html`
+    <div class="min-h-screen flex flex-col items-center justify-center px-8 text-center">
+      <p class="text-2xl font-extrabold mb-8" style="color:${ac}">${MSGS[msgI % MSGS.length]}</p>
+      <div class="w-full h-3 rounded-full bg-zinc-800 overflow-hidden"><div class="h-full rounded-full" style="width:${Math.max(5, prog * 100)}%;background:${ac};transition:width .3s"></div></div>
+      <p class="text-zinc-500 text-sm mt-3">Reading your screenshot on this phone. Nothing is uploaded.</p>
+    </div>`;
+
+  if(screen === 'story'){
+    const s = slides[slide];
+    return html`
+    <div class="fixed inset-0 select-none" style="background:#09090B" onClick=${s.k === 'share' ? null : tap}>
+      <div class="absolute inset-0 pointer-events-none" style="background:radial-gradient(circle at 85% 8%,${ac}55,transparent 55%)"></div>
+      <div class="absolute left-3 right-3 flex gap-1 z-10" style="top:calc(env(safe-area-inset-top,0px) + 10px)">
+        ${slides.map((_, i) => html`<div class="h-1 flex-1 rounded-full" style="background:${i <= slide ? ac : '#3f3f46'}"></div>`)}
+      </div>
+      <button class="absolute right-4 z-10 text-zinc-400 text-sm px-2 py-1" style="top:calc(env(safe-area-inset-top,0px) + 22px)" onClick=${e => { e.stopPropagation(); setScreen('input'); }}>Edit</button>
+      ${s.k === 'share' ? html`
+        <div class="relative h-full flex flex-col items-center justify-center px-5 pop" onClick=${tap}>
+          <div class="w-full flex justify-center" onClick=${e => e.stopPropagation()}>
+            <canvas ref=${cv} class="rounded-2xl" style="max-height:62vh;aspect-ratio:9/16;max-width:100%"></canvas>
+          </div>
+          <div class="w-full max-w-sm mt-4 grid gap-2" onClick=${e => e.stopPropagation()}>
+            <button class="rounded-2xl py-3 font-extrabold text-lg" style="background:${ac};color:${N.t}" onClick=${shareImg}>Share card</button>
+            <div class="grid grid-cols-2 gap-2">
+              <button class="rounded-2xl py-3 font-bold bg-zinc-800" onClick=${download}>Download card</button>
+              <button class="rounded-2xl py-3 font-bold bg-zinc-800" onClick=${wa}>Share to WhatsApp</button>
+            </div>
+            <button class="text-zinc-500 text-sm py-1" onClick=${e => { e.stopPropagation(); setSlide(0); }}>Watch again</button>
+          </div>
+        </div>` : html`
+        <div key=${slide} class="relative h-full flex flex-col justify-center px-7 pop">${s.body}</div>
+        <p class="absolute bottom-6 inset-x-0 text-center text-zinc-600 text-xs">Tap to continue</p>`}
+    </div>`;
+  }
+
+  if(screen === 'input') return html`
+    <div class="max-w-md mx-auto px-5 py-6 pb-28">
+      <button class="text-zinc-400 text-sm mb-3" onClick=${() => setScreen('home')}>Back</button>
+      <h2 class="text-3xl font-black mb-1">Your 2026 numbers</h2>
+      <p class="text-zinc-400 mb-4">Real usage only. Type GB or MB, like 412 or 850mb.</p>
+      ${err && html`<p class="mb-3 rounded-xl p-3 text-sm" style="background:${ac}22;color:${ac}">${err}</p>`}
+      <div class="grid grid-cols-2 gap-2 mb-4">
+        ${[['year', 'Full-year total'], ['months', 'Month by month']].map(([k, l]) => html`
+          <button class="rounded-xl py-3 font-bold border" style="${mode === k ? `background:${ac};color:${N.t};border-color:${ac}` : 'border-color:#27272a;color:#a1a1aa'}" onClick=${() => setMode(k)}>${l}</button>`)}
+      </div>
+      ${mode === 'year' ? html`
+        <label class="text-sm text-zinc-400">Total mobile data used in 2026</label>
+        <input class="mb-1" inputmode="decimal" placeholder="e.g. 412" value=${year} onInput=${e => setYear(e.target.value)} />
+        <p class="text-xs text-zinc-500 mb-4">iPhone: Settings > Cellular shows the total since you last tapped Reset Statistics.</p>` : html`
+        <p class="text-xs text-zinc-500 mb-2">Android: Settings > Data usage, then open each month. Fill the months you have. The total is the sum of what you enter, nothing is guessed.</p>
+        <div class="grid grid-cols-3 gap-2 mb-1">
+          ${MONTHS.map((m, i) => html`<div><label class="text-xs text-zinc-500">${m}</label><input inputmode="decimal" placeholder="GB" value=${months[i]} onInput=${e => setMonths(a => a.map((v, j) => j === i ? e.target.value : v))} /></div>`)}
+        </div>
+        <p class="text-sm mb-4" style="color:${ac}">${realMonths} of 12 months entered · ${fmtGB(total)} GB</p>`}
+      <p class="font-bold mt-2 mb-2">Top 3 apps (whole-year usage)</p>
+      ${apps.map((a, i) => html`
+        <div class="grid grid-cols-5 gap-2 mb-2">
+          <select class="col-span-3" value=${a.n} onChange=${e => setApp(i, 'n', e.target.value)}>${APPS.map(n => html`<option value=${n}>${n}</option>`)}</select>
+          <input class="col-span-2" inputmode="decimal" placeholder="GB" value=${a.v} onInput=${e => setApp(i, 'v', e.target.value)} />
+        </div>`)}
+      <p class="font-bold mt-4 mb-1">Price per GB (₦)</p>
+      <input inputmode="numeric" value=${price} onInput=${e => setPrice(e.target.value)} />
+      <p class="text-xs text-zinc-500 mt-1">Starting guess. Change it to what you actually pay.</p>
+      <div class="mt-5 rounded-2xl border border-zinc-800 p-4">
+        <p class="font-bold">Auto-fill from a screenshot (optional)</p>
+        <p class="text-xs text-zinc-500 mb-2">Downloads about 10MB of reading tools the first time. Use Wi-Fi, or don't use data to check your data.</p>
+        ${mode === 'months' && html`<select class="mb-2" value=${ocrMonth} onChange=${e => setOcrMonth(Number(e.target.value))}>${MONTHS.map((m, i) => html`<option value=${i}>This screenshot is for ${m}</option>`)}</select>`}
+        <input ref=${fileRef} type="file" accept="image/*" class="hidden" onChange=${auto} />
+        <button class="w-full rounded-xl py-3 font-bold bg-zinc-800" onClick=${() => fileRef.current.click()}>Upload data screenshot</button>
+      </div>
+      <div class="fixed bottom-0 inset-x-0 p-4" style="background:linear-gradient(transparent,#09090B 40%);padding-bottom:calc(env(safe-area-inset-bottom,0px) + 16px)">
+        <button class="max-w-md mx-auto block w-full rounded-2xl py-4 font-black text-lg" style="background:${ac};color:${N.t}" onClick=${launch}>Show my Wrapped</button>
+      </div>
+    </div>`;
+
+  const left = Math.max(0, Math.ceil((new Date(2026, 11, 31, 23, 59) - new Date()) / 864e5));
+  return html`
+    <div class="max-w-md mx-auto px-6 py-10 min-h-screen flex flex-col">
+      ${chal && html`<div class="mb-5 rounded-2xl p-4 pop" style="background:${ac}22;border:1px solid ${ac}"><p class="font-extrabold" style="color:${ac}">A friend burned ${Number(chal).toLocaleString()}GB in 2026.</p><p class="text-sm text-zinc-300">Think you can beat that? Check yours.</p></div>`}
+      <p class="font-black tracking-tight" style="color:${ac}">GigWrap 2026</p>
+      <h1 class="text-5xl font-black leading-[1.05] mt-3">How much data did you actually burn this year?</h1>
+      <p class="text-zinc-400 mt-4">Get your full 2026 data Wrapped, roasted in pidgin. ${left > 0 ? `Closes Dec 31, ${left} day${left === 1 ? '' : 's'} left.` : ''}</p>
+      <p class="text-sm text-zinc-500 mt-8 mb-2">Pick your network</p>
+      <div class="flex flex-wrap gap-2">
+        ${Object.keys(NETS).map(k => html`<button class="rounded-full px-4 py-2 font-bold border" style="${net === k ? `background:${NETS[k].c};color:${NETS[k].t};border-color:${NETS[k].c}` : 'border-color:#3f3f46;color:#d4d4d8'}" onClick=${() => pickNet(k)}>${k}</button>`)}
+      </div>
+      <p class="text-zinc-400 mt-6 text-sm">Open Settings > Data Usage (or Cellular), note your total and top apps, then enter them. Or upload a screenshot to auto-fill.</p>
+      <button class="mt-6 rounded-2xl py-4 font-black text-lg" style="background:${ac};color:${N.t}" onClick=${() => setScreen('input')}>Build my Wrapped</button>
+      <button class="mt-3 text-zinc-400 underline py-2" onClick=${loadDemo}>Preview with demo data</button>
+      <p class="mt-auto pt-10 text-center text-xs text-zinc-500">100% private. Your numbers and screenshot never leave your phone.</p>
+    </div>`;
+}
+render(html`<${App} />`, document.getElementById('app'));
+</script>
+</body>
+</html>
